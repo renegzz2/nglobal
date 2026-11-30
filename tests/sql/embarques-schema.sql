@@ -1,6 +1,7 @@
 -- Minimal schema for the standalone Embarques regression tests. Use only a blank database.
 create role anon;
 create role authenticated;
+create role service_role bypassrls;
 
 create schema auth;
 create function auth.jwt() returns jsonb language sql stable as $$

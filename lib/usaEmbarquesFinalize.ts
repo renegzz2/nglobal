@@ -46,6 +46,12 @@ interface DatosEmbarque {
     temperatura: number;
     termo_continuo: string;
     discrepancias: string[];
+    tive: {
+        modo: 'Road' | 'Ocean' | 'Air';
+        origen_id: number;
+        destino_id: number;
+        referencia: string | null;
+    };
 }
 
 export function extensionFotoEmbarque(archivo: Pick<File, 'type' | 'size'>): string {
@@ -57,7 +63,7 @@ export function extensionFotoEmbarque(archivo: Pick<File, 'type' | 'size'>): str
 export async function finalizarEmbarqueUsa(
     intento: IntentoEmbarque, datos: DatosEmbarque, partidas: PartidaCarga[], fotos: FotosEmbarque,
 ): Promise<{ folio: string }> {
-    const { celular_operador, ...cabecera } = datos;
+    const { celular_operador, tive, ...cabecera } = datos;
     const { data: { user }, error: errorSesion } = await supabase.auth.getUser();
     if (errorSesion) throw errorSesion;
     if (!user || (intento.propietario && intento.propietario !== user.id)) {
@@ -104,6 +110,7 @@ export async function finalizarEmbarqueUsa(
         })),
         p_fotos: rutas,
         p_celular_operador: celular_operador || null,
+        p_tive: tive,
     });
     if (error) throw error;
     if (typeof data?.folio !== 'string') throw new Error('Supabase no confirmó el folio del despacho. Reintenta esta misma captura.');

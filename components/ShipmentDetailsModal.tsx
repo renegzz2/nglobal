@@ -9,6 +9,7 @@ import { useNotification } from './NotificationProvider';
 import { supabase } from '../lib/supabase';
 import { formatCarrierName, toCamelCase } from '../utils/formatters';
 import { UsaShipmentEvidence } from './UsaShipmentEvidence';
+import { SeguimientoTive } from './SeguimientoTive';
 
 interface ShipmentDetailsModalProps {
     isOpen: boolean;
@@ -40,7 +41,7 @@ const ShipmentDetailsModal: React.FC<ShipmentDetailsModalProps> = ({ isOpen, onC
     const [dbAlerts, setDbAlerts] = useState<any[]>([]);
     const [dictionary, setDictionary] = useState<Record<string, TiveAlertTranslation>>({});
     const [loadingTive, setLoadingTive] = useState(false);
-    const [activeTab, setActiveTab] = useState<'logistics' | 'temperature' | 'location' | 'alerts' | 'location' | 'trajectory'>('logistics');
+    const [activeTab, setActiveTab] = useState<'logistics' | 'temperature' | 'location' | 'alerts' | 'trajectory' | 'tive'>('logistics');
     const [currentStatus, setCurrentStatus] = useState(report.logisticStatus);
     const [lineasConsultadas, setLineas] = useState<LineaTransporteDB[]>([]);
     const lineas = catalogoLineas ?? lineasConsultadas;
@@ -560,16 +561,19 @@ const ShipmentDetailsModal: React.FC<ShipmentDetailsModalProps> = ({ isOpen, onC
                     </div>
                 </div>
 
-                <div className="flex border-b border-border bg-surface-secondary/30 shrink-0">
-                    {['logistics', 'temperature', 'location', 'alerts'].map((tab) => (
-                        <button key={tab} onClick={() => setActiveTab(tab as any)} className={`flex-1 py-4 text-[10px] font-black uppercase tracking-widest border-b-2 transition-all flex items-center justify-center gap-2 ${activeTab === tab ? 'border-primary text-primary bg-white shadow-inner' : 'border-transparent text-text-muted hover:text-text-primary'}`}>
-                            {tab === 'logistics' ? 'Carga' : tab === 'temperature' ? 'Histórico Térmico' : tab === 'location' ? 'Mapa' : 'Bitácora'}
+                <div className="flex flex-wrap border-b border-border bg-surface-secondary/30 shrink-0">
+                    {([['logistics', 'Carga'], ['temperature', 'Histórico Térmico'], ['location', 'Mapa'],
+                        ['alerts', 'Bitácora'], ['tive', 'Tive']] as const).map(([tab, etiqueta]) => (
+                        <button key={tab} onClick={() => setActiveTab(tab)} className={`flex-1 px-2 py-4 text-[10px] font-black uppercase tracking-widest border-b-2 transition-all flex items-center justify-center gap-2 ${activeTab === tab ? 'border-primary text-primary bg-white shadow-inner' : 'border-transparent text-text-muted hover:text-text-primary'}`}>
+                            {etiqueta}
                         </button>
                     ))}
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-6 bg-background/50 custom-scrollbar">
-                    {activeTab === 'logistics' ? (
+                    {activeTab === 'tive' ? (
+                        <SeguimientoTive key={report.id} despachoId={report.id} />
+                    ) : activeTab === 'logistics' ? (
                         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-in">
                             <div className="lg:col-span-8 space-y-6">
                                 <div>
