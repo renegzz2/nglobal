@@ -123,14 +123,26 @@ async function getRichData(supabase: any, tripRecord: any) {
         if (data) carrierName = data.nombre;
     }
     if (tripRecord?.products && Array.isArray(tripRecord.products)) {
+        const ids = new Set<string>();
+        for (const producto of tripRecord.products) {
+            const id = producto.productId || producto.product_id;
+            if (id && !(producto.manualProductName || producto.manual_product_name)) ids.add(String(id));
+        }
+        const idsUnicos = [...ids];
+        const nombresPorId = new Map<string, string>();
+        // A layout may repeat the same product on dozens of pallets. Bound each catalog query.
+        for (let i = 0; i < idsUnicos.length; i += 100) {
+            const { data } = await supabase.from('usa_productos').select('id, nombre_del_producto')
+                .in('id', idsUnicos.slice(i, i + 100));
+            for (const producto of data ?? []) {
+                nombresPorId.set(String(producto.id), producto.nombre_del_producto);
+            }
+        }
         const productNames: string[] = [];
         const invoices: string[] = [];
         for (const prod of tripRecord.products) {
-            let name = prod.manualProductName || prod.manual_product_name;
-            if (!name && (prod.productId || prod.product_id)) {
-                const { data } = await supabase.from('usa_productos').select('nombre_del_producto').eq('id', prod.productId || prod.product_id).single();
-                if (data) name = data.nombre_del_producto;
-            }
+            const id = prod.productId || prod.product_id;
+            const name = prod.manualProductName || prod.manual_product_name || nombresPorId.get(String(id));
             if (name) productNames.push(name);
             
             const inv = prod.invoiceNumber || prod.invoice_number;

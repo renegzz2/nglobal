@@ -69,13 +69,15 @@ begin
   end;
 
   resultado := public.ng_finalizar_embarque_usa(solicitud, public.fixture_embarque_datos(),
-    public.fixture_embarque_partidas(), public.fixture_embarque_fotos(solicitud), ' +52 1234567890 ');
+    public.fixture_embarque_partidas(), public.fixture_embarque_fotos(solicitud), ' +52 1234567890 ',
+    '{"modo":"Ocean","origen_id":10,"destino_id":20,"referencia":"abcd1234567"}');
   if resultado->>'folio' is null or resultado->>'folio' !~ '^EMB-[0-9]{6}$'
     or resultado->>'folio' in ('EMB-000001', 'EMB-000002') then
     raise exception 'The dispatch must have an unused six-digit EMB folio';
   end if;
   if resultado is distinct from public.ng_finalizar_embarque_usa(solicitud, public.fixture_embarque_datos(),
-    public.fixture_embarque_partidas(), public.fixture_embarque_fotos(solicitud), '0000000000') then
+    public.fixture_embarque_partidas(), public.fixture_embarque_fotos(solicitud), '0000000000',
+    '{"modo":"Air","origen_id":10,"destino_id":20,"referencia":"123-45678900"}') then
     raise exception 'The retry returned a different dispatch';
   end if;
 end
@@ -85,7 +87,7 @@ reset role;
 do $$
 begin
   if (select count(*) from public.usa_embarques) <> 2 or (select count(*) from public.usa_embarques_detalle) <> 2
-    or (select count(*) from public.usa_shipment_reports) <> 2 then
+    or (select count(*) from public.usa_shipment_reports) <> 2 or (select count(*) from public.usa_tive_envios) <> 1 then
     raise exception 'A failed write or retry left duplicated or partial rows';
   end if;
   if not exists (
@@ -94,8 +96,27 @@ begin
       and d.products->0->>'invoice_number' = 'R1' and e.foto_remision <> 'pendiente'
       and d.driver_phone = '+52 1234567890'
   ) then raise exception 'Evidence paths, folio, status or detail did not persist as expected'; end if;
+  if not exists (select 1 from public.usa_tive_envios where modo = 'Ocean' and referencia = 'ABCD1234567' and estado = 'pendiente')
+  then raise exception 'The Tive job must preserve the first request'; end if;
 end
 $$;
+
+update public.usa_tive_envios set envio_id_tive = 'tive-prueba', estado = 'creado';
+set local role service_role;
+do $$
+begin
+  if not public.ng_guardar_alerta_tive('tive-prueba', null, 'alerta-prueba', 'Temperature', 'Fuera de rango',
+      '2026-11-25 13:00Z', false)
+    or not public.ng_guardar_alerta_tive('tive-prueba', null, 'alerta-prueba', 'Temperature', 'Fuera de rango',
+      '2026-11-25 14:00Z', true) then
+    raise exception 'The authorized webhook must attach the alert to the dispatch';
+  end if;
+  if (select count(*) from public.usa_tive_alertas) <> 1 or not exists (
+    select 1 from public.usa_tive_alertas where resuelta_en = '2026-11-25 14:00Z'::timestamptz
+  ) then raise exception 'Tive alerts must be deduplicated and updated when resolved'; end if;
+end
+$$;
+reset role;
 
 select set_config('test.despacho_id', (select id::text from public.usa_shipment_reports where trip_id <> 'EMB-000002'), true);
 set local role authenticated;

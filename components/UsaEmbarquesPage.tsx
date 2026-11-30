@@ -26,6 +26,12 @@ const nombreCliente = (cliente: Cliente) =>
     cliente.nombre_cliente || cliente.nombre || cliente.razon_social || cliente.cliente || cliente.id;
 const nombreTransportista = (linea: Transportista) =>
     linea.nombre_linea || linea.nombre || linea.razon_social || linea.linea || linea.id;
+const campo = 'block w-full rounded-lg border border-border bg-white p-2 text-sm text-[#002D62] placeholder:text-slate-500 focus:border-sky-600 focus:outline-none focus:ring-1 focus:ring-sky-600 disabled:bg-slate-100 disabled:text-slate-500';
+type ModoTive = 'Road' | 'Ocean' | 'Air';
+type CatalogosTive = {
+    ubicaciones: { id: number; nombre: string }[] | null;
+    plantillas: { id: string; nombre: string; modo: ModoTive | null; origen: number | null; destino: number | null }[] | null;
+};
 
 export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({ onDispatchCreated }) => {
     const [activeTab, setActiveTab] = useState<1 | 2 | 3>(1);
@@ -48,6 +54,14 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
     const [lineaTransporteId, setLineaTransporteId] = useState('');
     const [lineaTransporte, setLineaTransporte] = useState('');
     const [fechaSalida, setFechaSalida] = useState('');
+    const [modoTive, setModoTive] = useState<ModoTive>('Road');
+    const [origenTive, setOrigenTive] = useState('');
+    const [destinoTive, setDestinoTive] = useState('');
+    const [referenciaTive, setReferenciaTive] = useState('');
+    const [catalogosTive, setCatalogosTive] = useState<CatalogosTive>();
+    const [cargandoTive, setCargandoTive] = useState(true);
+    const [intentoCatalogosTive, setIntentoCatalogosTive] = useState(0);
+    const [plantillaTive, setPlantillaTive] = useState('');
     const [nombreOperador, setNombreOperador] = useState('');
     const [celularOperador, setCelularOperador] = useState('');
     const [placasTractor, setPlacasTractor] = useState('');
@@ -135,12 +149,53 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
             .finally(() => setCargandoCatalogos(false));
     }, []);
 
+    useEffect(() => {
+        let vigente = true;
+        setCargandoTive(true);
+        const cargar = async () => {
+            try {
+                const { data, error } = await supabase.functions.invoke<CatalogosTive>('tive-catalogos', { method: 'GET' });
+                if (!vigente) return;
+                setCatalogosTive(error || !data ? { ubicaciones: null, plantillas: null } : {
+                    ubicaciones: data.ubicaciones?.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')) ?? null,
+                    plantillas: data.plantillas?.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')) ?? null,
+                });
+            } catch {
+                if (vigente) setCatalogosTive({ ubicaciones: null, plantillas: null });
+            } finally {
+                if (vigente) setCargandoTive(false);
+            }
+        };
+        void cargar();
+        return () => { vigente = false; };
+    }, [intentoCatalogosTive]);
+
+    const plantillaSeleccionada = catalogosTive?.plantillas?.find(item => String(item.id) === plantillaTive);
+    const seleccionarPlantilla = (id: string) => {
+        setPlantillaTive(id);
+        const plantilla = catalogosTive?.plantillas?.find(item => String(item.id) === id);
+        if (!plantilla?.modo) return;
+        if (modoTive !== plantilla.modo) setReferenciaTive('');
+        setModoTive(plantilla.modo);
+        setOrigenTive(plantilla.origen == null ? '' : String(plantilla.origen));
+        setDestinoTive(plantilla.destino == null ? '' : String(plantilla.destino));
+    };
+
     // Validación de campos completos en Pestaña 1
     const validarPaso1 = () => {
         if (importando) return false;
         if (!clienteId) { alert("Por favor selecciona un Cliente."); return false; }
         if (!proyectoId) { alert('Selecciona el proyecto de origen.'); return false; }
         if (!fechaSalida || Number.isNaN(new Date(fechaSalida).getTime())) { alert("Por favor ingresa la Fecha y hora de salida."); return false; }
+        const ubicacionValida = (id: string) => /^\d+$/.test(id) && Number(id) > 0 && Number(id) <= 2147483647;
+        if (!ubicacionValida(origenTive) || !ubicacionValida(destinoTive) || Number(origenTive) === Number(destinoTive)) {
+            alert('Indica un origen y un destino distintos guardados en Tive.');
+            return false;
+        }
+        if (modoTive !== 'Road' && !referenciaTive.trim()) {
+            alert(modoTive === 'Ocean' ? 'Captura el ID del contenedor.' : 'Captura el número de guía aérea (AWB).');
+            return false;
+        }
         if (!lineaTransporteId && !lineaTransporte.trim()) { alert("Por favor selecciona o escribe la Línea transportista."); return false; }
         if (!nombreOperador.trim()) { alert("Por favor indica el Nombre del operador."); return false; }
         if (!placasTractor.trim()) { alert("Por favor escribe las Placas del tractor."); return false; }
@@ -333,9 +388,15 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                 temperatura: Number(temperaturaViaje),
                 termo_continuo: termoContinuo,
                 discrepancias,
+                tive: {
+                    modo: modoTive,
+                    origen_id: Number(origenTive),
+                    destino_id: Number(destinoTive),
+                    referencia: modoTive === 'Road' ? null : referenciaTive.trim(),
+                },
             }, cargaPartidas, fotos);
 
-            alert('El despacho ' + folio + ' está disponible en Operaciones USA.');
+            alert('El despacho ' + folio + ' está disponible en Operaciones USA. Consulta el estado de Tive en su detalle.');
             setMostrarModalAuditoria(false);
             if (onDispatchCreated) onDispatchCreated();
             else window.location.reload();
@@ -416,7 +477,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                             <select
                                 value={clienteId}
                                 onChange={e => setClienteId(e.target.value)}
-                                className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                className={campo}
                                 required
                             >
                                 <option value="">Selecciona un cliente...</option>
@@ -434,7 +495,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                             <label className="block text-[11px] font-bold text-[#002D62] uppercase tracking-wider">
                                 Proyecto de origen *
                                 <select value={proyectoId} onChange={e => { setProyectoId(e.target.value); setSucursalId(''); }}
-                                    className="mt-1 w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white" required>
+                                    className={`mt-1 ${campo}`} required>
                                     <option value="">Selecciona un proyecto...</option>
                                     {proyectos.map(proyecto => <option key={proyecto.id} value={proyecto.id}>{proyecto.nombre}</option>)}
                                 </select>
@@ -442,7 +503,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                             <label className="block text-[11px] font-bold text-[#002D62] uppercase tracking-wider">
                                 Sucursal de origen
                                 <select value={sucursalId} onChange={e => setSucursalId(e.target.value)} disabled={!proyectoId}
-                                    className="mt-1 w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white disabled:opacity-60">
+                                    className={`mt-1 ${campo}`}>
                                     <option value="">Selecciona una sucursal...</option>
                                     {sucursales.filter(sucursal => sucursal.proyecto_id === proyectoId).map(sucursal => (
                                         <option key={sucursal.id} value={sucursal.id}>{sucursal.nombre_sucursal}</option>
@@ -451,6 +512,78 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                             </label>
                         </div>
 
+                        <fieldset className="grid grid-cols-1 sm:grid-cols-2 gap-3 border border-border rounded-xl p-3">
+                            <legend className="px-1 text-xs font-semibold">Envío Tive</legend>
+                            <label className="sm:col-span-2 text-xs font-semibold">
+                                Plantilla de envío
+                                <select value={plantillaTive} onChange={e => seleccionarPlantilla(e.target.value)}
+                                    disabled={!catalogosTive?.plantillas?.length} className={`mt-1 ${campo}`}>
+                                    <option value="">{cargandoTive ? 'Cargando plantillas…' : catalogosTive?.plantillas?.length
+                                        ? 'Sin plantilla' : catalogosTive?.plantillas ? 'Sin plantillas guardadas' : 'Plantillas no disponibles'}</option>
+                                    {catalogosTive?.plantillas?.map(item =>
+                                        <option key={item.id} value={item.id}>{item.nombre}</option>
+                                    )}
+                                </select>
+                            </label>
+                            {plantillaSeleccionada && !plantillaSeleccionada.modo && (
+                                <p role="status" className="sm:col-span-2 text-xs">
+                                    Esta plantilla no se puede aplicar a una captura de un solo tramo. Selecciona la modalidad y las ubicaciones.
+                                </p>
+                            )}
+                            <label className="sm:col-span-2 text-xs font-semibold">
+                                Modalidad
+                                <select value={modoTive} onChange={e => {
+                                    const modo = e.target.value;
+                                    if (modo === 'Road' || modo === 'Ocean' || modo === 'Air') setModoTive(modo);
+                                    setReferenciaTive('');
+                                }} className={`mt-1 ${campo}`}>
+                                    <option value="Road">Terrestre</option>
+                                    <option value="Ocean">Marítimo</option>
+                                    <option value="Air">Aéreo</option>
+                                </select>
+                            </label>
+                            {[
+                                { etiqueta: 'Origen en Tive', valor: origenTive, actualizar: setOrigenTive },
+                                { etiqueta: 'Destino en Tive', valor: destinoTive, actualizar: setDestinoTive },
+                            ].map(({ etiqueta, valor, actualizar }) => (
+                                <label key={etiqueta} className="text-xs font-semibold">
+                                    {etiqueta} *
+                                    {catalogosTive?.ubicaciones?.length || cargandoTive ? (
+                                        <select value={valor} onChange={e => actualizar(e.target.value)}
+                                            disabled={!catalogosTive?.ubicaciones?.length} required className={`mt-1 ${campo}`}>
+                                            <option value="">{cargandoTive && !catalogosTive?.ubicaciones?.length
+                                                ? 'Cargando ubicaciones…' : 'Selecciona una ubicación'}</option>
+                                            {valor && !catalogosTive?.ubicaciones?.some(item => String(item.id) === valor) && (
+                                                <option value={valor}>ID {valor} (capturado manualmente)</option>
+                                            )}
+                                            {catalogosTive?.ubicaciones?.map(item =>
+                                                <option key={item.id} value={item.id}>{item.nombre} · {item.id}</option>
+                                            )}
+                                        </select>
+                                    ) : (
+                                        <input inputMode="numeric" value={valor} onChange={e => actualizar(e.target.value)}
+                                            placeholder="ID de ubicación" required className={`mt-1 ${campo}`} />
+                                    )}
+                                </label>
+                            ))}
+                            {!cargandoTive && !catalogosTive?.ubicaciones?.length && (
+                                <p role="status" className="sm:col-span-2 text-xs">
+                                    {catalogosTive?.ubicaciones ? 'Tive no devolvió ubicaciones guardadas.' : 'No se pudieron cargar las ubicaciones de Tive.'} Puedes escribir los IDs manualmente.
+                                </p>
+                            )}
+                            {!cargandoTive && (catalogosTive?.ubicaciones === null || catalogosTive?.plantillas === null) && (
+                                <button type="button" onClick={() => setIntentoCatalogosTive(intento => intento + 1)}
+                                    className="sm:col-span-2 justify-self-start text-xs font-semibold underline">
+                                    Reintentar consulta a Tive
+                                </button>
+                            )}
+                            {modoTive !== 'Road' && <label className="sm:col-span-2 text-xs font-semibold">
+                                {modoTive === 'Ocean' ? 'ID del contenedor *' : 'Guía aérea (AWB) *'}
+                                <input value={referenciaTive} onChange={e => setReferenciaTive(e.target.value)}
+                                    required maxLength={64} className={`mt-1 ${campo} uppercase`} />
+                            </label>}
+                        </fieldset>
+
                         <div>
                             <label className="block text-[11px] font-bold text-[#002D62] uppercase tracking-wider mb-1">Fecha y hora de salida *</label>
                             <input
@@ -458,7 +591,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                 value={fechaSalida}
                                 onChange={e => setFechaSalida(e.target.value)}
                                 step={1}
-                                className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                className={campo}
                                 required
                             />
                         </div>
@@ -469,7 +602,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                 <select
                                     value={lineaTransporteId}
                                     onChange={e => setLineaTransporteId(e.target.value)}
-                                    className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400 [&::-webkit-calendar-picker-indicator]:invert [&::-webkit-calendar-picker-indicator]:brightness-200"
+                                    className={campo}
                                 >
                                     <option value="">Escribir transportista</option>
                                     {transportistasList.map(t => <option key={t.id} value={t.id}>{nombreTransportista(t)}</option>)}
@@ -482,7 +615,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                     placeholder="Nombre de la línea de transporte"
                                     value={lineaTransporte}
                                     onChange={e => setLineaTransporte(e.target.value)}
-                                    className="mt-2 w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                    className={`mt-2 ${campo}`}
                                     required
                                 />
                             )}
@@ -495,7 +628,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                 placeholder="Nombre completo del chofer"
                                 value={nombreOperador}
                                 onChange={e => setNombreOperador(e.target.value)}
-                                className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                className={campo}
                                 required
                             />
                         </div>
@@ -508,7 +641,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                 value={celularOperador}
                                 onChange={e => setCelularOperador(e.target.value)}
                                 maxLength={40}
-                                className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                className={campo}
                             />
                         </div>
 
@@ -520,7 +653,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                     placeholder="Ej. TR-8821"
                                     value={placasTractor}
                                     onChange={e => setPlacasTractor(e.target.value)}
-                                    className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                    className={campo}
                                     required
                                 />
                             </div>
@@ -531,7 +664,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                     placeholder="Ej. CJ-4011"
                                     value={placasCaja}
                                     onChange={e => setPlacasCaja(e.target.value)}
-                                    className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                    className={campo}
                                     required
                                 />
                             </div>
@@ -545,7 +678,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                     placeholder="No. económico"
                                     value={economico}
                                     onChange={e => setEconomico(e.target.value)}
-                                    className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                    className={campo}
                                     required
                                 />
                             </div>
@@ -556,7 +689,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                     placeholder="Ej. 53"
                                     value={pies}
                                     onChange={e => setPies(e.target.value)}
-                                    className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                    className={campo}
                                     required
                                 />
                             </div>
@@ -570,7 +703,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                     placeholder="ID Termógrafo"
                                     value={termografo}
                                     onChange={e => setTermografo(e.target.value)}
-                                    className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                    className={campo}
                                     required
                                 />
                             </div>
@@ -582,7 +715,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                     placeholder="Ej. 45"
                                     value={temperaturaViaje}
                                     onChange={e => setTemperaturaViaje(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                                    className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                    className={campo}
                                     required
                                 />
                             </div>
@@ -593,7 +726,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                             <select
                                 value={termoContinuo}
                                 onChange={e => setTermoContinuo(e.target.value)}
-                                className="w-full bg-[#001D40] border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-400"
+                                className={campo}
                             >
                                 <option>Sí</option>
                                 <option>No</option>
@@ -641,7 +774,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                                     type="text"
                                                     value={partida.numero_pallet}
                                                     onChange={e => actualizarPartida(partida.id, 'numero_pallet', e.target.value)}
-                                                    className="w-14 bg-white/10 border border-white/15 rounded px-1.5 py-0.5 text-xs text-white text-center font-bold"
+                                                    className={`${campo} max-w-16 text-center`}
                                                     title="Número de Pallet asignado en el remolque"
                                                 />
                                             </div>
@@ -663,7 +796,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                             <select
                                                 value={partida.producto_id}
                                                 onChange={e => actualizarPartida(partida.id, 'producto_id', e.target.value)}
-                                                className="w-full bg-[#002D62] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
+                                                className={campo}
                                             >
                                                 <option value="">Selecciona producto...</option>
                                                 {productosCatalogo.map(p => (
@@ -683,7 +816,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                                 placeholder="Cant."
                                                 value={partida.cantidad_cajas || ''}
                                                 onChange={e => actualizarPartida(partida.id, 'cantidad_cajas', parseFloat(e.target.value) || 0)}
-                                                className="w-full bg-[#002D62] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white text-center font-bold focus:outline-none focus:border-emerald-400"
+                                                className={`${campo} text-center`}
                                             />
                                         </div>
                                     </div>
@@ -697,7 +830,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                                 placeholder="Ej. CH294V261"
                                                 value={partida.lote_pt}
                                                 onChange={e => actualizarPartida(partida.id, 'lote_pt', e.target.value.toUpperCase())}
-                                                className="w-full bg-[#002D62] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white uppercase focus:outline-none focus:border-emerald-400"
+                                                className={`${campo} uppercase`}
                                             />
                                         </div>
                                         <div>
@@ -707,7 +840,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                                 placeholder="Ej. 132"
                                                 value={partida.remision}
                                                 onChange={e => actualizarPartida(partida.id, 'remision', e.target.value.toUpperCase())}
-                                                className="w-full bg-[#002D62] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white uppercase focus:outline-none focus:border-emerald-400"
+                                                className={`${campo} uppercase`}
                                             />
                                         </div>
                                         <div>
@@ -717,7 +850,7 @@ export const UsaEmbarquesPage: React.FC<{ onDispatchCreated?: () => void }> = ({
                                                 placeholder="MID Huerto"
                                                 value={partida.mid}
                                                 onChange={e => actualizarPartida(partida.id, 'mid', e.target.value.toUpperCase())}
-                                                className="w-full bg-[#002D62] border border-white/15 rounded-lg px-2 py-1.5 text-xs text-white uppercase focus:outline-none focus:border-emerald-400"
+                                                className={`${campo} uppercase`}
                                             />
                                         </div>
                                     </div>
